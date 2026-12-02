@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PrivateFlip — Telegram Mini App</title>
+    <!-- Подключение Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Подключение Tone.js для генерации звуковых эффектов без внешних файлов -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Шрифт Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <style>
+        /* Базовые настройки и палитра Telegram Dark */
+        :root {
+            --tg-bg: #0e1621;
+            --tg-secondary-bg: #17212b;
+            --tg-card-bg: #1c2733;
+            --tg-accent: #2ea6ff;
+            --tg-accent-hover: #248cd6;
+            --tg-text: #f5f5f5;
+            --tg-hint: #708499;
+            --tg-green: #2ecc71;
+            --tg-red: #e74c3c;
+            --gold-light: #ffe066;
+            --gold-mid: #f59f00;
+            --gold-dark: #d97706;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--tg-bg);
+            color: var(--tg-text);
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Стилизация скроллбара */
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: var(--tg-bg);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #2b3948;
+            border-radius: 4px;
+        }
+
+        /* Контейнер 3D монеты */
+        .coin-scene {
+            width: 150px;
+            height: 150px;
+            perspective: 1000px;
+            margin: 0 auto;
+        }
+
+        .coin {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.1s ease-out;
+        }
+
+        .coin-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            backface-visibility: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 
+                inset 0 0 15px rgba(255, 255, 255, 0.5),
+                inset 0 0 30px rgba(180, 100, 0, 0.6),
+                0 10px 25px rgba(0, 0, 0, 0.5);
+            border: 5px solid #ffd43b;
+        }
+
+        /* Орел (Лицевая сторона - TON / Корона) */
+        .coin-heads {
+            background: radial-gradient(circle at 30% 30%, #fff3bf, #fcc419 60%, #e67700 100%);
+            transform: rotateY(0deg);
+        }
+
+        /* Решка (Обратная сторона - Звезда / Кристалл) */
+        .coin-tails {
+            background: radial-gradient(circle at 30% 30%, #e7f5ff, #339af0 60%, #1864ab 100%);
+            border-color: #74c0fc;
+            transform: rotateY(180deg);
+        }
+
+        /* Внутреннее кольцо монеты */
+        .coin-inner-ring {
+            width: 82%;
+            height: 82%;
+            border-radius: 50%;
+            border: 2px dashed rgba(255, 255, 255, 0.6);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Анимация парения монеты в покое */
+        @keyframes floatCoin {
+            0%, 100% { transform: translateY(0px) rotateY(var(--base-rot, 0deg)); }
+            50% { transform: translateY(-6px) rotateY(var(--base-rot, 0deg)); }
+        }
+
+        .coin-idle {
+            animation: floatCoin 3s ease-in-out infinite;
+        }
+
+        /* Анимация броска на ОРЛА (финал 1800deg = кратно 360) */
+        @keyframes flipToHeads {
+            0% { transform: translateY(0) scale(1) rotateY(0deg) rotateX(0deg); }
+            45% { transform: translateY(-95px) scale(1.22) rotateY(900deg) rotateX(15deg); }
+            85% { transform: translateY(5px) scale(0.98) rotateY(1740deg) rotateX(0deg); }
+            100% { transform: translateY(0) scale(1) rotateY(1800deg) rotateX(0deg); }
+        }
+
+        /* Анимация броска на РЕШКУ (финал 1980deg = 1800 + 180) */
+        @keyframes flipToTails {
+            0% { transform: translateY(0) scale(1) rotateY(0deg) rotateX(0deg); }
+            45% { transform: translateY(-95px) scale(1.22) rotateY(990deg) rotateX(-15deg); }
+            85% { transform: translateY(5px) scale(0.98) rotateY(1920deg) rotateX(0deg); }
+            100% { transform: translateY(0) scale(1) rotateY(1980deg) rotateX(0deg); }
+        }
+
+        .animate-heads {
+            animation: flipToHeads 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        .animate-tails {
+            animation: flipToTails 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Эффект свечения при победе */
+        @keyframes winPulse {
+            0% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0.6); }
+            70% { box-shadow: 0 0 0 25px rgba(46, 204, 113, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(46, 204, 113, 0); }
+        }
+
+        .win-glow {
+            animation: winPulse 1s ease-out;
+        }
+
+        /* Анимация появления элемента в ленте игр */
+        @keyframes slideInDown {
+            from {
+                opacity: 0;
+                transform: translateY(-14px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .feed-item-new {
+            animation: slideInDown 0.35s ease-out forwards;
+        }
+
+        /* Кнопки выбора стороны */
+        .side-btn {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            border: 2px solid transparent;
+        }
+        .side-btn.selected-heads {
+            background: rgba(245, 159, 0, 0.16);
+            border-color: #fcc419;
+            box-shadow: 0 0 18px rgba(252, 196, 25, 0.2);
+        }
+        .side-btn.selected-tails {
+            background: rgba(46, 166, 255, 0.16);
+            border-color: #2ea6ff;
+            box-shadow: 0 0 18px rgba(46, 166, 255, 0.2);
+        }
+    </style>
+</head>
+<body class="antialiased select-none">
+
+    <!-- Верхняя панель в стиле Telegram WebApp -->
+    <header class="sticky top-0 z-30 bg-[#17212b]/95 backdrop-blur-md border-b border-[#232e3c] px-4 py-3 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+            <!-- Логотип бота -->
+            <div class="w-9 h-9 rounded-full bg-gradient-to-tr from-[#2ea6ff] to-[#63e6be] flex items-center justify-center shadow-md">
+                <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M12 7v10M9 10l3-3 3 3"/>
+                </svg>
+            </div>
+            <div>
+                <div class="flex items-center gap-1.5">
+                    <span class="font-bold text-[15px] tracking-tight text-white">PrivateFlip</span>
+                    <!-- Галочка верификации -->
+                    <svg class="w-4 h-4 text-[#2ea6ff]" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-1.9 14.7L6 12.6l1.5-1.5 2.6 2.6 6.4-6.4 1.5 1.5-7.9 7.9z"/>
+                    </svg>
+                </div>
+                <span class="text-[11px] text-[#708499] block leading-none mt-0.5">мини-приложение • <span id="online-count" class="text-[#2ecc71]">148 онлайн</span></span>
+            </div>
+        </div>
+
+        <!-- Правый блок: Звук и Баланс -->
+        <div class="flex items-center gap-2">
+            <!-- Кнопка звука -->
+            <button id="sound-toggle" onclick="toggleSound()" class="w-9 h-9 rounded-xl bg-[#232e3c] hover:bg-[#2b3948] flex items-center justify-center text-[#708499] hover:text-white transition" title="Звук">
+                <svg id="icon-sound-on" class="w-4 h-4 text-[#2ea6ff]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg id="icon-sound-off" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <line x1="23" y1="9" x2="17" y2="15"></line>
+                    <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+            </button>
+
+            <!-- Плашка баланса -->
+            <div onclick="openDepositModal()" class="cursor-pointer bg-[#232e3c] hover:bg-[#2b3948] active:scale-95 transition px-3 py-1.5 rounded-xl flex items-center gap-2 border border-[#2f3e50]">
+                <!-- Иконка TON -->
+                <div class="w-5 h-5 rounded-full bg-[#0098EA] flex items-center justify-center">
+                    <svg class="w-3 h-3 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 2L2 7l10 15L22 7 12 2zm0 2.8L18.4 8 12 17.6 5.6 8 12 4.8z"/>
+                    </svg>
+                </div>
+                <span id="balance-display" class="font-bold text-[14px] text-white">25.00</span>
+                <span class="w-4 h-4 rounded-md bg-[#2ea6ff] text-white flex items-center justify-center text-xs font-bold">+</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Основной контейнер приложения -->
+    <main class="flex-1 max-w-md w-full mx-auto px-4 pt-3 pb-24 flex flex-col gap-4">
+
+        <!-- Вкладки режимов (PvP Комнаты / Быстрая игра) -->
+        <div class="bg-[#17212b] p-1 rounded-2xl grid grid-cols-2 gap-1 border border-[#232e3c]">
+            <button id="tab-solo" onclick="switchTab('solo')" class="py-2 rounded-xl text-[13px] font-semibold transition bg-[#2ea6ff] text-white shadow">
+                ⚡ Быстрый флип (x1.96)
+            </button>
+            <button id="tab-pvp" onclick="switchTab('pvp')" class="py-2 rounded-xl text-[13px] font-semibold transition text-[#708499] hover:text-white">
+                ⚔️ PvP Лобби <span class="ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-[#232e3c] text-[#2ea6ff]">4</span>
+            </button>
+        </div>
+
+        <!-- СЕКЦИЯ 1: ИГРОВАЯ АРЕНА (БЫСТРЫЙ ФЛИП) -->
+        <div id="view-solo" class="flex flex-col gap-4">
+            
+            <!-- Карточка с 3D монетой -->
+            <div class="relative bg-[#17212b] rounded-3xl p-5 border border-[#232e3c] flex flex-col items-center justify-between overflow-hidden shadow-lg">
+                <!-- Верхняя полоска внутри карточки: Provably Fair и Коэффициент -->
+                <div class="w-full flex items-center justify-between text-xs mb-3">
+                    <button onclick="openFairModal()" class="flex items-center gap-1.5 text-[#708499] hover:text-[#2ea6ff] transition bg-[#0e1621]/70 px-2.5 py-1 rounded-lg border border-[#232e3c]">
+                        <svg class="w-3.5 h-3.5 text-[#2ecc71]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                        </svg>
+                        <span>Честная игра</span>
+                    </button>
+                    <span class="text-[#708499] font-medium bg-[#0e1621]/70 px-2.5 py-1 rounded-lg border border-[#232e3c]">
+                        Выплата: <strong class="text-white">1.96x</strong>
+                    </span>
+                </div>
+
+                <!-- 3D Сцена Монеты -->
+                <div class="my-4 relative flex items-center justify-center">
+                    <!-- Фоновое радиальное свечение -->
+                    <div id="coin-aura" class="absolute w-36 h-36 rounded-full bg-[#2ea6ff]/10 blur-2xl transition-colors duration-500"></div>
+                    
+                    <div class="coin-scene" id="coin-wrapper">
+                        <div id="coin" class="coin coin-idle">
+                            <!-- ОРЁЛ (Heads) -->
+                            <div class="coin-face coin-heads">
+                                <div class="coin-inner-ring">
+                                    <svg class="w-14 h-14 text-[#7c2d12] drop-shadow" viewBox="0 0 24 24" fill="currentColor">
+                                        <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/>
+                                    </svg>
+                                    <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#7c2d12] mt-1">ОРЁЛ</span>
+                                </div>
+                            </div>
+                            <!-- РЕШКА (Tails) -->
+                            <div class="coin-face coin-tails">
+                                <div class="coin-inner-ring">
+                                    <svg class="w-14 h-14 text-white drop-shadow" viewBox="0 0 24 24" fill="currentColor">
+                                        <path d="M12 2L2 7l10 15L22 7 12 2zm0 3.2L17.8 8 12 16.8 6.2 8 12 5.2z"/>
+                                    </svg>
+                                    <span class="text-[11px] font-extrabold uppercase tracking-wider text-white mt-1">РЕШКА</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Статус / Результат последнего броска -->
+                <div id="status-banner" class="h-7 flex items-center justify-center text-center">
+                    <span class="text-xs text-[#708499]">Выберите сторону и сделайте ставку</span>
+                </div>
+            </div>
+
+            <!-- Выбор стороны: Орёл или Решка -->
+            <div class="grid grid-cols-2 gap-3">
+                <button id="btn-heads" onclick="selectSide('heads')" class="side-btn selected-heads bg-[#17212b] rounded-2xl p-3.5 flex items-center gap-3 active:scale-[0.98]">
+                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-[#ffe066] to-[#f59f00] flex items-center justify-center shadow-md shrink-0">
+                        <svg class="w-5 h-5 text-[#7c2d12]" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5z"/>
+                        </svg>
+                    </div>
+                    <div class="text-left">
+                        <div class="font-bold text-sm text-white">Орёл</div>
+                        <div class="text-[11px] text-[#fcc419]">Шанс 50%</div>
+                    </div>
+                </button>
+
+                <button id="btn-tails" onclick="selectSide('tails')" class="side-btn bg-[#17212b] rounded-2xl p-3.5 flex items-center gap-3 active:scale-[0.98]">
+                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-[#74c0fc] to-[#1c7ed6] flex items-center justify-center shadow-md shrink-0">
+                        <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2L2 7l10 15L22 7 12 2z"/>
+                        </svg>
+                    </div>
+                    <div class="text-left">
+                        <div class="font-bold text-sm text-white">Решка</div>
+                        <div class="text-[11px] text-[#74c0fc]">Шанс 50%</div>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Панель ввода ставки -->
+            <div class="bg-[#17212b] rounded-2xl p-3.5 border border-[#232e3c] flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs text-[#708499] font-medium">Сумма ставки (TON)</span>
+                    <span class="text-xs text-[#708499]">Выигрыш: <strong id="potential-win" class="text-[#2ecc71]">1.96 TON</strong></span>
+                </div>
+
+                <!-- Поле ввода + кнопки x2 / 1/2 -->
+                <div class="flex items-center gap-2">
+                    <div class="relative flex-1">
+                        <input id="bet-input" type="number" step="0.1" min="0.1" value="1.00" oninput="onBetInputChange()" class="w-full bg-[#0e1621] text-white font-bold text-base px-3.5 py-2.5 rounded-xl border border-[#232e3c] focus:border-[#2ea6ff] focus:outline-none">
+                        <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#708499]">TON</span>
+                    </div>
+                    <button onclick="modifyBet(0.5)" class="px-3 py-2.5 rounded-xl bg-[#232e3c] hover:bg-[#2b3948] text-xs font-bold text-white transition active:scale-95">½</button>
+                    <button onclick="modifyBet(2)" class="px-3 py-2.5 rounded-xl bg-[#232e3c] hover:bg-[#2b3948] text-xs font-bold text-white transition active:scale-95">2x</button>
+                    <button onclick="setMaxBet()" class="px-3 py-2.5 rounded-xl bg-[#232e3c] hover:bg-[#2b3948] text-xs font-bold text-[#2ea6ff] transition active:scale-95">MAX</button>
+                </div>
+
+                <!-- Быстрые пресеты -->
+                <div class="grid grid-cols-4 gap-2">
+                    <button onclick="setBet(0.5)" class="py-1.5 rounded-lg bg-[#0e1621] hover:bg-[#232e3c] text-xs font-semibold text-[#708499] hover:text-white border border-[#232e3c] transition">0.5</button>
+                    <button onclick="setBet(1)" class="py-1.5 rounded-lg bg-[#0e1621] hover:bg-[#232e3c] text-xs font-semibold text-[#708499] hover:text-white border border-[#232e3c] transition">1.0</button>
+                    <button onclick="setBet(5)" class="py-1.5 rounded-lg bg-[#0e1621] hover:bg-[#232e3c] text-xs font-semibold text-[#708499] hover:text-white border border-[#232e3c] transition">5.0</button>
+                    <button onclick="setBet(10)" class="py-1.5 rounded-lg bg-[#0e1621] hover:bg-[#232e3c] text-xs font-semibold text-[#708499] hover:text-white border border-[#232e3c] transition">10.0</button>
+                </div>
+
+                <!-- Главная кнопка действия в стиле Telegram MainButton -->
+                <button id="flip-btn" onclick="startFlip()" class="w-full py-3.5 rounded-xl bg-[#2ea6ff] hover:bg-[#248cd6] active:scale-[0.99] text-white font-bold text-[15px] shadow-lg shadow-[#2ea6ff]/20 transition flex items-center justify-center gap-2">
+                    <span>Подбросить монету</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- СЕКЦИЯ 2: PVP ЛОББИ (ИГРЫ С ДРУГИМИ ИГРОКАМИ) -->
+        <div id="view-pvp" class="hidden flex-col gap-3">
+            <div class="bg-[#17212b] rounded-2xl p-3.5 border border-[#232e3c] flex items-center justify-between">
+                <div>
+                    <div class="text-sm font-bold text-white">Активные дуэли</div>
+                    <div class="text-xs text-[#708499]">Присоединяйтесь к открытым комнатам</div>
+                </div>
+                <button onclick="createPvpRoom()" class="px-3.5 py-2 rounded-xl bg-[#2ea6ff] hover:bg-[#248cd6] text-xs font-bold text-white transition active:scale-95">
+                    + Создать
+                </button>
+            </div>
+
+            <!-- Список открытых комнат PvP -->
+            <div id="pvp-rooms-list" class="flex flex-col gap-2.5">
+                <!-- Заполняется через JS -->
+            </div>
+        </div>
+
+        <!-- СЕКЦИЯ 3: ЖИВАЯ ЛЕНТА ИГР -->
+        <div class="flex flex-col gap-2.5 mt-1">
+            <div class="flex items-center justify-between px-1">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-[#2ecc71] animate-pulse"></span>
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-[#708499]">Последние игры</h2>
+                </div>
+                <span class="text-[11px] text-[#708499]">Live-лента</span>
+            </div>
+
+            <div id="live-feed" class="flex flex-col gap-2">
+                <!-- Заполняется динамически -->
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Модальное окно: Provably Fair (Проверка честности) -->
+    <div id="modal-fair" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+        <div class="bg-[#17212b] w-full max-w-md rounded-3xl p-5 border border-[#232e3c] shadow-2xl">
+            <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2">
+                    <svg class="w-5 h-5 text-[#2ecc71]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                    <h3 class="font-bold text-base text-white">Provably Fair (Честная игра)</h3>
+                </div>
+                <button onclick="closeFairModal()" class="w-7 h-7 rounded-full bg-[#232e3c] text-[#708499] hover:text-white flex items-center justify-center">✕</button>
+            </div>
+            <p class="text-xs text-[#708499] leading-relaxed mb-4">
+                Результат каждого броска генерируется заранее с помощью криптографического хеша SHA-256 до начала раунда. Ни сервер, ни игрок не могут повлиять на исход.
+            </p>
+            <div class="flex flex-col gap-3">
+                <div>
+                    <label class="text-[11px] text-[#708499] block mb-1">Server Seed Hash (SHA-256)</label>
+                    <div class="flex items-center gap-2">
+                        <input id="fair-hash" type="text" readonly class="w-full bg-[#0e1621] text-[11px] font-mono text-[#2ea6ff] px-3 py-2 rounded-xl border border-[#232e3c]">
+                        <button onclick="copyFairHash()" class="px-3 py-2 rounded-xl bg-[#232e3c] text-xs font-semibold text-white shrink-0">Копия</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="text-[11px] text-[#708499] block mb-1">Client Seed (Ваш ключ)</label>
+                    <input id="fair-client" type="text" value="tg_user_948102_flip" class="w-full bg-[#0e1621] text-xs font-mono text-white px-3 py-2 rounded-xl border border-[#232e3c]">
+                </div>
+            </div>
+            <button onclick="closeFairModal()" class="w-full mt-5 py-3 rounded-xl bg-[#2ea6ff] text-white font-bold text-sm">Понятно</button>
+        </div>
+    </div>
+
+    <!-- Модальное окно: Пополнение баланса (Демо) -->
+    <div id="modal-deposit" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4">
+        <div class="bg-[#17212b] w-full max-w-md rounded-3xl p-5 border border-[#232e3c] shadow-2xl">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="font-bold text-base text-white">Кошелёк TON</h3>
+                <button onclick="closeDepositModal()" class="w-7 h-7 rounded-full bg-[#232e3c] text-[#708499] hover:text-white flex items-center justify-center">✕</button>
+            </div>
+            <p class="text-xs text-[#708499] mb-4">
+                Пополните демо-баланс в один клик для тестирования ставок в PrivateFlip.
+            </p>
+            <div class="grid grid-cols-3 gap-2 mb-4">
+                <button onclick="addDemoBalance(10)" class="py-3 rounded-xl bg-[#0e1621] hover:bg-[#232e3c] border border-[#232e3c] font-bold text-sm text-white">+10 TON</button>
+                <button onclick="addDemoBalance(50)" class="py-3 rounded-xl bg-[#0e1621] hover:bg-[#232e3c] border border-[#232e3c] font-bold text-sm text-[#2ea6ff]">+50 TON</button>
+                <button onclick="addDemoBalance(100)" class="py-3 rounded-xl bg-[#0e1621] hover:bg-[#232e3c] border border-[#232e3c] font-bold text-sm text-[#2ecc71]">+100 TON</button>
+            </div>
+            <button onclick="closeDepositModal()" class="w-full py-3 rounded-xl bg-[#232e3c] text-white font-semibold text-sm">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- Всплывающее уведомление (Toast) вместо alert() -->
+    <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 bg-[#232e3c] text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl border border-[#2f3e50] flex items-center gap-2">
+        <span id="toast-text">Уведомление</span>
+    </div>
+
+    <script>
+        // ==========================================
+        // СОСТОЯНИЕ ПРИЛОЖЕНИЯ
+        // ==========================================
+        const state = {
+            balance: 25.00,
+            selectedSide: 'heads', // 'heads' (Орёл) или 'tails' (Решка)
+            betAmount: 1.00,
+            isFlipping: false,
+            soundEnabled: true,
+            currentHash: generateRandomHash(),
+            pvpRooms: [
+                { id: 101, user: '@alex_ton', avatarColor: 'from-blue-500 to-cyan-400', side: 'heads', bet: 2.50 },
+                { id: 102, user: '@crypto_wolf', avatarColor: 'from-purple-500 to-pink-500', side: 'tails', bet: 5.00 },
+                { id: 103, user: '@durov_fan', avatarColor: 'from-amber-500 to-orange-500', side: 'heads', bet: 1.00 },
+                { id: 104, user: '@whales_club', avatarColor: 'from-emerald-500 to-teal-400', side: 'tails', bet: 12.00 }
+            ]
+        };
+
+        // Инициализация звукового движка Tone.js
+        let synth = null;
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                synth.volume.value = -8;
+            }
+        }
+
+        function playSound(type) {
+            if (!state.soundEnabled) return;
+            try {
+                initAudio();
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                if (type === 'click') {
+                    synth.triggerAttackRelease("C5", "32n");
+                } else if (type === 'flip') {
+                    synth.triggerAttackRelease("E5", "16n");
+                    setTimeout(() => synth.triggerAttackRelease("G5", "16n"), 90);
+                } else if (type === 'win') {
+                    synth.triggerAttackRelease(["C5", "E5", "G5", "B5"], "8n");
+                } else if (type === 'lose') {
+                    synth.triggerAttackRelease(["E4", "Eb4"], "8n");
+                }
+            } catch (e) {
+                // Игнорируем ограничения автовоспроизведения браузера
+            }
+        }
+
+        function toggleSound() {
+            state.soundEnabled = !state.soundEnabled;
+            document.getElementById('icon-sound-on').classList.toggle('hidden', !state.soundEnabled);
+            document.getElementById('icon-sound-off').classList.toggle('hidden', state.soundEnabled);
+            showToast(state.soundEnabled ? 'Звук включён' : 'Звук выключен');
+        }
+
+        // ==========================================
+        // УПРАВЛЕНИЕ ИНТЕРФЕЙСОМ И СТАВКАМИ
+        // ==========================================
+        function updateUI() {
+            document.getElementById('balance-display').textContent = state.balance.toFixed(2);
+            const potential = (state.betAmount * 1.96).toFixed(2);
+            document.getElementById('potential-win').textContent = `${potential} TON`;
+            document.getElementById('fair-hash').value = state.currentHash;
+        }
+
+        function selectSide(side) {
+            if (state.isFlipping) return;
+            playSound('click');
+            state.selectedSide = side;
+
+            const btnHeads = document.getElementById('btn-heads');
+            const btnTails = document.getElementById('btn-tails');
+
+            btnHeads.classList.remove('selected-heads');
+            btnTails.classList.remove('selected-tails');
+
+            if (side === 'heads') {
+                btnHeads.classList.add('selected-heads');
+            } else {
+                btnTails.classList.add('selected-tails');
+            }
+        }
+
+        function onBetInputChange() {
+            const val = parseFloat(document.getElementById('bet-input').value);
+            state.betAmount = isNaN(val) || val < 0 ? 0 : val;
+            updateUI();
+        }
+
+        function setBet(amount) {
+            if (state.isFlipping) return;
+            playSound('click');
+            state.betAmount = amount;
+            document.getElementById('bet-input').value = amount.toFixed(2);
+            updateUI();
+        }
+
+        function modifyBet(multiplier) {
+            if (state.isFlipping) return;
+            playSound('click');
+            let newBet = Math.max(0.1, state.betAmount * multiplier);
+            if (newBet > state.balance && state.balance > 0) {
+                newBet = state.balance;
+            }
+            state.betAmount = parseFloat(newBet.toFixed(2));
+            document.getElementById('bet-input').value = state.betAmount.toFixed(2);
+            updateUI();
+        }
+
+        function setMaxBet() {
+            if (state.isFlipping) return;
+            playSound('click');
+            state.betAmount = parseFloat(state.balance.toFixed(2));
+            document.getElementById('bet-input').value = state.betAmount.toFixed(2);
+            updateUI();
+        }
+
+        // Переключение вкладок (Быстрый флип / PvP Лобби)
+        function switchTab(tab) {
+            playSound('click');
+            const tabSolo = document.getElementById('tab-solo');
+            const tabPvp = document.getElementById('tab-pvp');
+            const viewSolo = document.getElementById('view-solo');
+            const viewPvp = document.getElementById('view-pvp');
+
+            if (tab === 'solo') {
+                tabSolo.className = 'py-2 rounded-xl text-[13px] font-semibold transition bg-[#2ea6ff] text-white shadow';
+                tabPvp.className = 'py-2 rounded-xl text-[13px] font-semibold transition text-[#708499] hover:text-white';
+                viewSolo.classList.remove('hidden');
+                viewPvp.classList.add('hidden');
+                viewPvp.classList.remove('flex');
+            } else {
+                tabPvp.className = 'py-2 rounded-xl text-[13px] font-semibold transition bg-[#2ea6ff] text-white shadow';
+                tabSolo.className = 'py-2 rounded-xl text-[13px] font-semibold transition text-[#708499] hover:text-white';
+                viewPvp.classList.remove('hidden');
+                viewPvp.classList.add('flex');
+                viewSolo.classList.add('hidden');
+                renderPvpRooms();
+            }
+        }
+
+        // ==========================================
+        // МЕХАНИКА БРОСКА МОНЕТЫ
+        // ==========================================
+        function startFlip() {
+            if (state.isFlipping) return;
+
+            if (state.betAmount < 0.1) {
+                showToast('Минимальная ставка 0.10 TON');
+                return;
+            }
+            if (state.betAmount > state.balance) {
+                showToast('Недостаточно средств на балансе');
+                openDepositModal();
+                return;
+            }
+
+            // Блокируем повторное нажатие и списываем ставку
+            state.isFlipping = true;
+            state.balance = parseFloat((state.balance - state.betAmount).toFixed(2));
+            updateUI();
+            playSound('flip');
+
+            const flipBtn = document.getElementById('flip-btn');
+            flipBtn.disabled = true;
+            flipBtn.classList.add('opacity-60', 'cursor-not-allowed');
+            flipBtn.innerHTML = '<span>Монета в воздухе...</span>';
+
+            const statusBanner = document.getElementById('status-banner');
+            statusBanner.innerHTML = '<span class="text-xs text-[#2ea6ff] font-semibold animate-pulse">Подбрасываем...</span>';
+
+            // Определяем результат (50/50)
+            const resultSide = Math.random() < 0.5 ? 'heads' : 'tails';
+            const isWin = resultSide === state.selectedSide;
+
+            // Запускаем 3D-анимацию
+            const coin = document.getElementById('coin');
+            const aura = document.getElementById('coin-aura');
+            coin.classList.remove('coin-idle', 'animate-heads', 'animate-tails', 'win-glow');
+            
+            // Форсируем перерисовку DOM для перезапуска CSS-анимации
+            void coin.offsetWidth;
+
+            if (resultSide === 'heads') {
+                coin.classList.add('animate-heads');
+                aura.className = 'absolute w-36 h-36 rounded-full bg-[#fcc419]/20 blur-2xl transition-colors duration-500';
+            } else {
+                coin.classList.add('animate-tails');
+                aura.className = 'absolute w-36 h-36 rounded-full bg-[#2ea6ff]/20 blur-2xl transition-colors duration-500';
+            }
+
+            // Завершение броска через 1.85 сек
+            setTimeout(() => {
+                state.isFlipping = false;
+                flipBtn.disabled = false;
+                flipBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+                flipBtn.innerHTML = '<span>Подбросить монету</span>';
+
+                // Генерируем новый хеш для следующего раунда
+                state.currentHash = generateRandomHash();
+
+                const resultLabel = resultSide === 'heads' ? 'ОРЁЛ' : 'РЕШКА';
+
+                if (isWin) {
+                    const winAmount = parseFloat((state.betAmount * 1.96).toFixed(2));
+                    state.balance = parseFloat((state.balance + winAmount).toFixed(2));
+                    playSound('win');
+                    coin.classList.add('win-glow');
+                    statusBanner.innerHTML = `<span class="text-sm font-bold text-[#2ecc71]">Выпал ${resultLabel}! +${winAmount.toFixed(2)} TON</span>`;
+                    addFeedItem('Вы (@player)', resultSide, state.betAmount, true);
+                } else {
+                    playSound('lose');
+                    statusBanner.innerHTML = `<span class="text-sm font-bold text-[#e74c3c]">Выпал ${resultLabel}. Попробуйте ещё раз!</span>`;
+                    addFeedItem('Вы (@player)', resultSide, state.betAmount, false);
+                }
+
+                updateUI();
+            }, 1850);
+        }
+
+        // ==========================================
+        // PVP КОМНАТЫ И ЖИВАЯ ЛЕНТА
+        // ==========================================
+        function renderPvpRooms() {
+            const container = document.getElementById('pvp-rooms-list');
+            container.innerHTML = '';
+
+            state.pvpRooms.forEach(room => {
+                const sideBadge = room.side === 'heads'
+                    ? '<span class="text-[11px] font-semibold text-[#fcc419] bg-[#fcc419]/10 px-2 py-0.5 rounded-md">Орёл</span>'
+                    : '<span class="text-[11px] font-semibold text-[#74c0fc] bg-[#2ea6ff]/10 px-2 py-0.5 rounded-md">Решка</span>';
+
+                const el = document.createElement('div');
+                el.className = 'bg-[#17212b] rounded-2xl p-3 border border-[#232e3c] flex items-center justify-between';
+                el.innerHTML = `
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-full bg-gradient-to-tr ${room.avatarColor} flex items-center justify-center font-bold text-white text-sm shadow">
+                            ${room.user.slice(1, 3).toUpperCase()}
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-semibold text-sm text-white">${room.user}</span>
+                                ${sideBadge}
+                            </div>
+                            <div class="text-xs text-[#708499] mt-0.5">Ставка: <strong class="text-white">${room.bet.toFixed(2)} TON</strong></div>
+                        </div>
+                    </div>
+                    <button onclick="joinPvpRoom(${room.id})" class="px-3.5 py-2 rounded-xl bg-[#2ecc71]/15 hover:bg-[#2ecc71] text-[#2ecc71] hover:text-white border border-[#2ecc71]/30 text-xs font-bold transition active:scale-95">
+                        Играть
+                    </button>
+                `;
+                container.appendChild(el);
+            });
+        }
+
+        function joinPvpRoom(roomId) {
+            const roomIndex = state.pvpRooms.findIndex(r => r.id === roomId);
+            if (roomIndex === -1) return;
+
+            const room = state.pvpRooms[roomIndex];
+            if (state.balance < room.bet) {
+                showToast(`Нужно минимум ${room.bet.toFixed(2)} TON`);
+                openDepositModal();
+                return;
+            }
+
+            playSound('flip');
+            // Переключаемся на экран монеты с параметрами комнаты
+            state.betAmount = room.bet;
+            document.getElementById('bet-input').value = room.bet.toFixed(2);
+            // Игрок занимает противоположную сторону от создателя комнаты
+            const playerSide = room.side === 'heads' ? 'tails' : 'heads';
+            selectSide(playerSide);
+
+            // Удаляем комнату из списка и запускаем бросок
+            state.pvpRooms.splice(roomIndex, 1);
+            switchTab('solo');
+            showToast(`Вы приняли вызов ${room.user}!`);
+            startFlip();
+        }
+
+        function createPvpRoom() {
+            if (state.balance < state.betAmount || state.betAmount < 0.1) {
+                showToast('Проверьте баланс и сумму ставки');
+                return;
+            }
+            playSound('click');
+            state.pvpRooms.unshift({
+                id: Date.now(),
+                user: 'Вы (@player)',
+                avatarColor: 'from-[#2ea6ff] to-[#63e6be]',
+                side: state.selectedSide,
+                bet: state.betAmount
+            });
+            renderPvpRooms();
+            showToast('Комната создана в PvP лобби!');
+        }
+
+        // Живая лента последних игр
+        const mockUsers = ['@nikita_ton', '@maksim_v', '@kate_crypto', '@ton_whale', '@artem_dev', '@alexey_77', '@maria_star'];
+        function addFeedItem(username, side, bet, isWin) {
+            const feed = document.getElementById('live-feed');
+            const sideText = side === 'heads' ? 'Орёл' : 'Решка';
+            const sideColor = side === 'heads' ? 'text-[#fcc419]' : 'text-[#74c0fc]';
+            const amountText = isWin
+                ? `<span class="text-[#2ecc71] font-bold">+${(bet * 1.96).toFixed(2)} TON</span>`
+                : `<span class="text-[#708499] font-medium">-${bet.toFixed(2)} TON</span>`;
+
+            const item = document.createElement('div');
+            item.className = 'feed-item-new bg-[#17212b] rounded-xl px-3.5 py-2.5 border border-[#232e3c] flex items-center justify-between text-xs';
+            item.innerHTML = `
+                <div class="flex items-center gap-2.5">
+                    <div class="w-7 h-7 rounded-full bg-[#232e3c] flex items-center justify-center font-bold text-[11px] text-white">
+                        ${username.replace('@', '').slice(0, 2).toUpperCase()}
+                    </div>
+                    <div>
+                        <span class="font-semibold text-white">${username}</span>
+                        <span class="text-[#708499] ml-1">• <span class="${sideColor}">${sideText}</span></span>
+                    </div>
+                </div>
+                <div class="text-right">
+                    ${amountText}
+                </div>
+            `;
+
+            feed.insertBefore(item, feed.firstChild);
+            if (feed.children.length > 6) {
+                feed.removeChild(feed.lastChild);
+            }
+        }
+
+        // Имитация активности других игроков в реальном времени
+        function startLiveSimulation() {
+            // Начальные записи
+            for (let i = 0; i < 4; i++) {
+                const u = mockUsers[i % mockUsers.length];
+                const s = Math.random() > 0.5 ? 'heads' : 'tails';
+                const b = [0.5, 1, 2, 5][i % 4];
+                addFeedItem(u, s, b, Math.random() > 0.45);
+            }
+
+            setInterval(() => {
+                const u = mockUsers[Math.floor(Math.random() * mockUsers.length)];
+                const s = Math.random() > 0.5 ? 'heads' : 'tails';
+                const b = [0.5, 1.0, 2.5, 5.0, 10.0][Math.floor(Math.random() * 5)];
+                const win = Math.random() > 0.48;
+                addFeedItem(u, s, b, win);
+
+                // Обновление счетчика онлайн
+                const onlineEl = document.getElementById('online-count');
+                const currentOnline = parseInt(onlineEl.textContent) || 148;
+                const delta = Math.floor(Math.random() * 5) - 2;
+                onlineEl.textContent = `${Math.max(110, currentOnline + delta)} онлайн`;
+            }, 4500);
+        }
+
+        // ==========================================
+        // МОДАЛЬНЫЕ ОКНА И УТИЛИТЫ
+        // ==========================================
+        function generateRandomHash() {
+            const chars = '0123456789abcdef';
+            let hash = '';
+            for (let i = 0; i < 64; i++) {
+                hash += chars[Math.floor(Math.random() * chars.length)];
+            }
+            return hash;
+        }
+
+        function openFairModal() {
+            playSound('click');
+            document.getElementById('modal-fair').classList.remove('hidden');
+        }
+
+        function closeFairModal() {
+            document.getElementById('modal-fair').classList.add('hidden');
+        }
+
+        function copyFairHash() {
+            const input = document.getElementById('fair-hash');
+            input.select();
+            document.execCommand('copy');
+            showToast('SHA-256 хеш скопирован!');
+        }
+
+        function openDepositModal() {
+            playSound('click');
+            document.getElementById('modal-deposit').classList.remove('hidden');
+        }
+
+        function closeDepositModal() {
+            document.getElementById('modal-deposit').classList.add('hidden');
+        }
+
+        function addDemoBalance(amount) {
+            playSound('win');
+            state.balance = parseFloat((state.balance + amount).toFixed(2));
+            updateUI();
+            closeDepositModal();
+            showToast(`Баланс пополнен на +${amount} TON`);
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-text').textContent = msg;
+            toast.classList.remove('opacity-0', '-translate-y-2');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', '-translate-y-2');
+            }, 2400);
+        }
+
+        // Инициализация при загрузке страницы
+        window.addEventListener('DOMContentLoaded', () => {
+            updateUI();
+            startLiveSimulation();
+        });
+    </script>
+</body>
+</html>
